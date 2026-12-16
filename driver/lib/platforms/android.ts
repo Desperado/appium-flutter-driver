@@ -30,7 +30,7 @@ export class AndroidSession extends MobileSession<AndroidUiautomator2Driver> imp
     const connect = async () => {
       const url = await this.resolveVmServiceUrl();
       this.vmServiceUrl = url;
-      return await connectSocket.call({log: this.log}, url, this.caps);
+      return await connectSocket.call({log: this.log}, url, this.caps, {signal: this.shutdown.signal});
     };
 
     if (clearLog && this.logMonitor) {
@@ -77,7 +77,7 @@ export class AndroidSession extends MobileSession<AndroidUiautomator2Driver> imp
 
   /** Removes the port forward, which may be gone already, and stops the log monitor. */
   public async stop(): Promise<void> {
-    this.stopLogMonitor();
+    this.stopMobileSession();
     if (!this.forwardedPort) {
       return;
     }
@@ -110,6 +110,7 @@ export class AndroidSession extends MobileSession<AndroidUiautomator2Driver> imp
       monitor.restoreLastMatch(previous);
       return await connect();
     } catch (e) {
+      this.shutdown.signal.throwIfAborted();
       this.log.debug(`Could not reuse the previous Android VM service URL: ${e.message}`);
       // Keep any newer announcement for the caller's next connection attempt.
       if (monitor.lastMatch === previous) {

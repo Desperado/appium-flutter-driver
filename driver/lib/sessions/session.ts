@@ -1,4 +1,5 @@
 import type {W3CDriverCaps} from '@appium/types';
+import {errors} from 'appium/driver.js';
 
 import type {FlutterDriverHost} from '../driver-host.js';
 import {findPlatform, listPlatformNames} from '../platforms/index.js';
@@ -28,12 +29,19 @@ export const reConnectFlutterDriver = async function (
     this._socket = null;
   }
   try {
-    this._socket = await session.connect({clearLog, preferredIsolateId: previous?.isolateId});
+    const socket = await session.connect({clearLog, preferredIsolateId: previous?.isolateId});
+    if (this._platformSession !== session) {
+      socket.dispose();
+      throw new errors.NoSuchDriverError('The session ended while reconnecting to the Dart VM Service');
+    }
+    this._socket = socket;
     if (session.vmOnly) {
       previous?.dispose();
     }
   } finally {
-    this._connectedVmServiceUrl = session.vmServiceUrl;
+    if (this._platformSession === session) {
+      this._connectedVmServiceUrl = session.vmServiceUrl;
+    }
   }
 };
 

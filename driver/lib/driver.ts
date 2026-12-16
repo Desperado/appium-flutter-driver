@@ -113,15 +113,18 @@ export class FlutterDriver extends BaseDriver<FluttertDriverConstraints> impleme
 
     this.log.info('Cleanup the platform session');
     const session = this._platformSession;
+    // Invalidate the owner before stop() yields to a pending reconnect.
+    this._platformSession = null;
+    this._connectedVmServiceUrl = null;
+    const socket = this._socket;
+    this._socket = null;
     try {
+      // VM-only desktop sessions dispose their own socket in stop().
+      if (!session?.vmOnly) {
+        socket?.dispose();
+      }
       await session?.stop();
     } finally {
-      this._platformSession = null;
-      if (session?.vmOnly) {
-        this._socket = null;
-      }
-      this._connectedVmServiceUrl = null;
-
       if (this._proxydriver) {
         this.log.info('Deleting the proxy driver session.');
         try {

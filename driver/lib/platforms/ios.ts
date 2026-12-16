@@ -45,11 +45,12 @@ export class IosSession extends MobileSession<XCUITestDriver> implements Platfor
     preferredIsolateId: previousIsolateId,
   }: ConnectOptions = {}): Promise<IsolateSocket> {
     const caps = this.caps;
+    const {signal} = this.shutdown;
     const preferredIsolateId = previousIsolateId ?? (this.vmServiceUrl ? caps.isolateId : undefined);
     const observatoryWsUri = await this.resolveVmServiceUrl(clearLog);
     this.vmServiceUrl = observatoryWsUri;
     if (!isPortPinned(caps)) {
-      return await connectSocket.call({log: this.log}, observatoryWsUri, caps, {preferredIsolateId});
+      return await connectSocket.call({log: this.log}, observatoryWsUri, caps, {preferredIsolateId, signal});
     }
     // The log announcement used to tell when the engine is listening; now the pinned port is polled instead.
     // One deadline covers the connection attempts and the isolate discovery of each of them.
@@ -58,8 +59,13 @@ export class IosSession extends MobileSession<XCUITestDriver> implements Platfor
     for (;;) {
       try {
         const setupTimeoutMs = Math.max(1, deadline - Date.now());
-        return await connectSocket.call({log: this.log}, observatoryWsUri, caps, {preferredIsolateId, setupTimeoutMs});
+        return await connectSocket.call({log: this.log}, observatoryWsUri, caps, {
+          preferredIsolateId,
+          setupTimeoutMs,
+          signal,
+        });
       } catch (e) {
+        signal.throwIfAborted();
         if (deadline - Date.now() <= PINNED_PORT_POLL_MS) {
           throw e;
         }
@@ -144,7 +150,7 @@ export class IosSession extends MobileSession<XCUITestDriver> implements Platfor
 
   /** Closes the local forwarding server and stops the device log monitor. */
   public async stop(): Promise<void> {
-    this.stopLogMonitor();
+    this.stopMobileSession();
     this.localServer?.close();
     this.localServer = null;
   }
