@@ -63,6 +63,7 @@ export class NativeDesktopSession implements PlatformSession {
   public async connect(): Promise<void> {
     const socket = await connectSocket.call({log: this.log}, this.vmServiceUrl, this.caps, {
       setupTimeoutMs,
+      signal: this.transport.signal,
       preferredIsolateId: this.transport.socket?.isolateId,
     });
     // The old connection stays until the new one is up

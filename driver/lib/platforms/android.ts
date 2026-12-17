@@ -31,7 +31,7 @@ export class AndroidSession extends MobileSession<AndroidUiautomator2Driver> imp
     const connect = async () => {
       const url = await this.resolveVmServiceUrl();
       this.vmServiceUrl = url;
-      return await connectSocket.call({log: this.log}, url, this.caps);
+      return await connectSocket.call({log: this.log}, url, this.caps, {signal: this.transport.signal});
     };
 
     const reused = clearLog && this.logMonitor ? await this.tryPreviousVmAnnouncement(this.logMonitor, connect) : null;
@@ -107,6 +107,7 @@ export class AndroidSession extends MobileSession<AndroidUiautomator2Driver> imp
       monitor.restoreLastMatch(previous);
       return await connect();
     } catch (e) {
+      this.transport.signal.throwIfAborted();
       this.log.debug(`Could not reuse the previous Android VM service URL: ${errorMessage(e)}`);
       // Keep any newer announcement for the caller's next connection attempt.
       if (monitor.lastMatch === previous) {

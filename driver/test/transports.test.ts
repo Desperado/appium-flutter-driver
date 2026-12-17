@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {describe, it} from 'node:test';
 
-import {browserTransport, vmTransport} from './server.js';
+import {AndroidSession} from '../lib/platforms/android.js';
+import {IosSession} from '../lib/platforms/ios.js';
+import {NativeDesktopSession} from '../lib/platforms/native-desktop.js';
+import {browserTransport, FakeVmService, noopLog, tcpPort, vmTransport} from './server.js';
 
 const socketDouble = () => {
   const calls: string[] = [];
@@ -86,3 +90,30 @@ describe('ChromiumTransport', () => {
     });
   });
 });
+
+for (const Session of [AndroidSession, IosSession, NativeDesktopSession]) {
+  it(`${Session.name}: stop closes a pending socket even if getVM never replies`, {timeout: 5000}, async (t) => {
+    const server = new FakeVmService({host: '127.0.0.1', port: 0});
+    await once(server, 'listening');
+    t.after(() => server.close());
+    const requested = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    server.register('getVM', (_params, socket) => {
+      socket.once('close', () => closed.resolve());
+      requested.resolve();
+      return closed.promise;
+    });
+    const url = `ws://127.0.0.1:${tcpPort(server.wss)}/ws`;
+    const session =
+      Session === NativeDesktopSession
+        ? new NativeDesktopSession(url, {}, noopLog)
+        : new Session({} as never, {observatoryWsUri: url, skipPortForward: true}, noopLog);
+    const outcome = session.connect().catch((err: Error) => err);
+    await requested.promise;
+    await session.stop();
+    const [error] = await Promise.all([outcome, closed.promise]);
+    assert.match(String(error), /stopped while connecting/);
+    assert.equal(server.wss.clients.size, 0);
+    assert.equal(session.transport.socket, null);
+  });
+}

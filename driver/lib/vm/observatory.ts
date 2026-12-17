@@ -66,6 +66,7 @@ async function selectFlutterDriverIsolate(
 }
 
 interface ConnectionOptions {
+  signal?: AbortSignal;
   setupTimeoutMs?: number;
   preferredIsolateId?: string | number;
 }
@@ -124,6 +125,7 @@ class ConnectionAttempt {
   ) {}
 
   start() {
+    this.options.signal?.addEventListener('abort', this.onAbort, {once: true});
     this.socket.on('open', this.onOpen);
     this.socket.on('error', this.onError);
     const {driver, host, socket} = this;
@@ -140,6 +142,7 @@ class ConnectionAttempt {
     const reason = status ?? (code && /^[A-Z][A-Z0-9_]+$/.test(code) ? code : undefined);
     this.fail(`Connection to ${this.host} failed${reason ? `: ${reason}` : ''}`);
   };
+  private onAbort = () => this.resolve(null);
   private onTimeout = () => this.fail(`Connection to ${this.host} timed out`);
   private onOpen = async () => {
     try {
@@ -165,6 +168,7 @@ class ConnectionAttempt {
     }
     this.settled = true;
     clearTimeout(this.deadline);
+    this.options.signal?.removeEventListener('abort', this.onAbort);
     this.socket.removeListener('open', this.onOpen);
     this.socket.removeListener('error', this.onError);
     if (!result) {
@@ -176,7 +180,7 @@ class ConnectionAttempt {
 
 /**
  * Connects to the Dart VM Service and selects an isolate with the Flutter driver extension.
- * @param options Controls the overall setup deadline and the isolate to prefer when reconnecting.
+ * @param options Controls cancellation, the setup deadline and the isolate to prefer when reconnecting.
  */
 export async function connectSocket(
   this: LogHost,
@@ -184,6 +188,7 @@ export async function connectSocket(
   caps: Record<string, any>,
   options: ConnectionOptions = {},
 ): Promise<IsolateSocket> {
+  options.signal?.throwIfAborted();
   const host = URL.canParse(vmServiceUrl) ? new URL(vmServiceUrl).host : '(invalid endpoint)';
   const failure = `Cannot connect to the Dart VM Service URL at ${host}. Check the server log for more details`;
   let socket: IsolateSocket;
@@ -196,6 +201,7 @@ export async function connectSocket(
     new ConnectionAttempt(this, socket, host, caps.isolateId, options, resolve).start(),
   );
   if (!connected) {
+    options.signal?.throwIfAborted();
     throw new Error(failure);
   }
   return connected;

@@ -41,12 +41,15 @@ export class IosSession extends MobileSession<XCUITestDriver> implements Platfor
   /** Connects an iOS session to the Dart VM Service. */
   public async connect({clearLog = false}: ConnectOptions = {}): Promise<void> {
     const caps = this.caps;
+    const {signal} = this.transport;
     const previousIsolateId = this.transport.detach()?.isolateId;
     const preferredIsolateId = previousIsolateId ?? (this.vmServiceUrl ? caps.isolateId : undefined);
     const observatoryWsUri = await this.resolveVmServiceUrl(clearLog);
     this.vmServiceUrl = observatoryWsUri;
     if (!isPortPinned(caps)) {
-      this.transport.attach(await connectSocket.call({log: this.log}, observatoryWsUri, caps, {preferredIsolateId}));
+      this.transport.attach(
+        await connectSocket.call({log: this.log}, observatoryWsUri, caps, {preferredIsolateId, signal}),
+      );
       return;
     }
     // The log announcement used to tell when the engine is listening; now the pinned port is polled instead.
@@ -60,9 +63,11 @@ export class IosSession extends MobileSession<XCUITestDriver> implements Platfor
         socket = await connectSocket.call({log: this.log}, observatoryWsUri, caps, {
           preferredIsolateId,
           setupTimeoutMs,
+          signal,
         });
         break;
       } catch (e) {
+        signal.throwIfAborted();
         if (deadline - Date.now() <= PINNED_PORT_POLL_MS) {
           throw e;
         }
